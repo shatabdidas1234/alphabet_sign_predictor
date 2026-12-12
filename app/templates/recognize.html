@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block title %}Sign Recognition &amp; History · SignSage ISL{% endblock %}
+
+{% block content %}
+<!-- 1. SIGN RECOGNITION WORKSPACE -->
+<section aria-labelledby="recognize-heading" style="margin-bottom:2.4rem;">
+  <div style="margin-bottom:1.4rem;">
+    <h1 id="recognize-heading" class="hero-title" style="font-size:clamp(1.75rem,3.1vw,2.45rem);margin:0;">
+      Indian Sign Language Alphabet Classifier
+    </h1>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <div class="neu-card">
+      <h2 class="section-title" style="font-size:1.2rem;margin-bottom:1rem;">1. Upload or Paste Image</h2>
+
+      <div
+        id="uploadDropzone"
+        class="neu-inset dropzone"
+        role="button"
+        tabindex="0"
+        aria-label="Upload an image file by clicking or dragging and dropping"
+      >
+        <input type="file" id="imageInput" accept="image/*" hidden />
+        <img id="uploadPreview" class="preview-box" style="display:none;" alt="Selected hand sign preview" />
+        <div id="uploadPlaceholder">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 0.8rem;" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <p style="font-weight:700;margin:0 0 0.3rem;">Drop image here, or click to browse</p>
+          <p class="muted" style="font-size:0.86rem;margin:0;">Supports JPG, PNG, WEBP, BMP · Up to 16 MB</p>
+        </div>
+      </div>
+
+      <div class="toggle-row" style="margin-top:1.1rem;">
+        <div>
+          <label for="enhanceContrastToggle" style="font-weight:600;display:block;cursor:pointer;">
+            Auto-Contrast Normalization
+          </label>
+          <span class="muted" style="font-size:0.82rem;">Helpful for dim or uneven real-world hand photos</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="enhanceContrastToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <p id="recognizeStatus" class="muted" aria-live="polite" style="font-size:0.9rem;margin:1rem 0;">
+        Select an image or capture from camera to begin.
+      </p>
+
+      <div class="btn-row">
+        <button type="button" id="runPredictBtn" class="btn btn-primary" disabled>
+          Predict Alphabet
+        </button>
+        <button type="button" id="clearUploadBtn" class="btn btn-neu">
+          Clear
+        </button>
+      </div>
+    </div>
+
+    <div class="glass-card">
+      <h2 class="section-title" style="font-size:1.2rem;margin-bottom:0.4rem;">2. Live Camera Capture</h2>
+      <p class="muted" style="font-size:0.88rem;margin:0 0 1rem;">
+        Capture a frame from your webcam with your hand centered clearly.
+      </p>
+
+      <div class="neu-inset" style="padding:0.75rem;min-height:220px;display:grid;place-items:center;margin-bottom:1rem;">
+        <video id="camVideo" autoplay playsinline muted style="display:none;width:100%;max-height:240px;border-radius:12px;background:#0d120f;"></video>
+        <canvas id="camCanvas" hidden></canvas>
+        <p id="camPlaceholder" class="muted" style="margin:0;font-size:0.88rem;text-align:center;">
+          Camera preview appears here when enabled.
+        </p>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="startCamBtn" class="btn btn-neu">Enable Camera</button>
+        <button type="button" id="snapCamBtn" class="btn btn-primary" disabled>Capture Frame</button>
+        <button type="button" id="stopCamBtn" class="btn btn-neu" disabled>Stop</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. INLINE PREDICTION OUTPUT (POPULATED LIVE & FROM HISTORY) -->
+<section
+  id="inlineResultSection"
+  aria-labelledby="result-heading"
+  style="margin-bottom:2.6rem;{% if not latest_record %}display:none;{% endif %}"
+>
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:1rem;margin-bottom:1rem;">
+    <div>
+      <span class="eyebrow">Active Classification</span>
+      <h2 id="result-heading" class="section-title" style="margin-top:0.5rem;">Prediction Output &amp; Grad-CAM</h2>
+    </div>
+    <button type="button" id="speakResultBtn" class="btn btn-primary">Speak Result</button>
+  </div>
+
+  <div class="grid-2" style="align-items:start;margin-bottom:1.4rem;">
+    <div class="glass-card" aria-live="polite">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;">
+        <div>
+          <span id="resBadge" class="badge badge-success" style="margin-bottom:0.75rem;"></span>
+          <div id="resVerdict" class="verdict-letter"></div>
+        </div>
+        <div class="neu-inset" style="padding:0.85rem 1.15rem;text-align:right;">
+          <div id="resConfidence" class="stat-value mono"></div>
+          <div class="stat-label" style="margin:0;">Confidence</div>
+        </div>
+      </div>
+
+      <p id="resReason" style="margin:1rem 0 1.2rem;"></p>
+
+      <div class="grid-3" style="gap:0.8rem;">
+        <div class="neu-inset" style="padding:0.75rem;">
+          <div class="muted" style="font-size:0.75rem;">Source</div>
+          <div id="resSource" style="font-weight:700;text-transform:capitalize;"></div>
+        </div>
+        <div class="neu-inset" style="padding:0.75rem;">
+          <div class="muted" style="font-size:0.75rem;">Entropy</div>
+          <div id="resEntropy" class="mono" style="font-weight:700;"></div>
+        </div>
+        <div class="neu-inset" style="padding:0.75rem;">
+          <div class="muted" style="font-size:0.75rem;">Decision Rule</div>
+          <div id="resThreshold" class="mono" style="font-weight:700;">Top-1 Argmax</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="neu-card">
+      <h3 class="section-title" style="font-size:1.12rem;margin-bottom:0.9rem;">Top-5 Class Probabilities</h3>
+      <div id="resProbList"></div>
+      <div id="resReferenceBox" class="neu-inset" style="padding:0.95rem;margin-top:1.1rem;display:none;gap:1rem;align-items:center;">
+        <img id="resReferenceImg" src="" alt="" style="width:72px;height:72px;border-radius:12px;object-fit:cover;background:#0d120f;flex-shrink:0;" />
+        <div>
+          <div id="resReferenceTitle" style="font-weight:700;margin-bottom:0.2rem;"></div>
+          <p id="resReferenceTip" class="muted" style="margin:0;font-size:0.84rem;"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="neu-card">
+    <h3 class="section-title" style="font-size:1.12rem;margin-bottom:0.95rem;">Visual Attribution Triptych</h3>
+    <div class="grid-3">
+      <div class="triptych-card">
+        <img id="resOrigImg" src="" alt="Uploaded photo" />
+        <div style="font-weight:700;margin-top:0.65rem;">1. Uploaded Photo</div>
+        <div id="resFilename" class="muted mono" style="font-size:0.78rem;"></div>
+      </div>
+      <div class="triptych-card">
+        <img id="resInputImg" src="" alt="Grayscale input seen by the CNN" />
+        <div style="font-weight:700;margin-top:0.65rem;">2. What the CNN Sees</div>
+        <div class="muted mono" style="font-size:0.78rem;">{{ model_info.img_size }} Grayscale</div>
+      </div>
+      <div class="triptych-card">
+        <img id="resGradImg" src="" alt="Grad-CAM attention overlay" />
+        <div style="font-weight:700;margin-top:0.65rem;">3. Grad-CAM Focus</div>
+        <div class="muted mono" style="font-size:0.78rem;">Warm = High Attribution</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. PREDICTION HISTORY ON THE SAME PAGE -->
+<section id="history-section" aria-labelledby="history-heading">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:1rem;margin-bottom:1.2rem;">
+    <div>
+      <span class="eyebrow">Prediction History</span>
+      <h2 id="history-heading" class="section-title" style="margin-top:0.5rem;">Saved Recognition Log</h2>
+      <p class="muted" style="margin:0;">Inspect past classifications or reload any entry into the result viewer above.</p>
+    </div>
+    <button
+      type="button"
+      id="clearHistoryBtn"
+      class="btn btn-neu btn-danger"
+      style="{% if not history %}display:none;{% endif %}"
+    >
+      Clear All History
+    </button>
+  </div>
+
+  <div class="grid-4" style="margin-bottom:1.35rem;" aria-label="History summary statistics">
+    <div class="neu-card">
+      <div id="statTotal" class="stat-value mono">{{ stats.total }}</div>
+      <div class="stat-label">Total Predictions</div>
+    </div>
+    <div class="neu-card">
+      <div id="statKnown" class="stat-value mono">{{ stats.known }}</div>
+      <div class="stat-label">ISL Letters Classified</div>
+    </div>
+    <div class="neu-card">
+      <div id="statUnknown" class="stat-value mono">{{ stats.unknown }}</div>
+      <div class="stat-label">Unknowns Rejected</div>
+    </div>
+    <div class="neu-card">
+      <div id="statAvgConf" class="stat-value mono">{{ stats.avg_conf }}%</div>
+      <div class="stat-label">Average Confidence</div>
+    </div>
+  </div>
+
+  <div id="historyToolbar" class="glass-card toolbar" style="padding:1rem 1.25rem;{% if not history %}display:none;{% endif %}">
+    <input
+      id="historySearch"
+      type="search"
+      class="search-input"
+      placeholder="Search by letter or filename..."
+      aria-label="Search prediction history"
+    />
+    <div class="btn-row" role="group" aria-label="Filter history items">
+      <button type="button" class="btn btn-neu is-active" data-hist-filter="all">All</button>
+      <button type="button" class="btn btn-neu" data-hist-filter="known">Letters Only</button>
+      <button type="button" class="btn btn-neu" data-hist-filter="unknown">Unknown Rejected</button>
+    </div>
+  </div>
+
+  <div id="historyEmptyState" class="glass-card" style="text-align:center;padding:2.4rem 1.5rem;{% if history %}display:none;{% endif %}">
+    <h3 class="section-title" style="font-size:1.15rem;">No Saved Predictions Yet</h3>
+    <p class="muted" style="margin:0 auto;max-width:46ch;">
+      Upload a hand image or click a quick test sample above to see live classifications and build your history log.
+    </p>
+  </div>
+
+  <div id="historyList" style="display:flex;flex-direction:column;gap:1rem;"></div>
+</section>
+
+<script id="initialStateJson" type="application/json">
+{{ {"history": history, "stats": stats, "latest": latest_record} | tojson }}
+</script>
+{% endblock %}
